@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PachiKugi</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 15px system-ui, sans-serif; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+  button, label.btn { background: #333; color: #eee; border: 1px solid #555; border-radius: 6px; padding: 10px 14px; font: inherit; }
+  input[type=file] { display: none; }
+  canvas { display: block; max-width: 100%; max-height: 75vh; margin: 0 auto; touch-action: none; }
+  p { margin: 8px; color: #aaa; }
+  .g { color: #3f3; } .y { color: #ff3; } .r { color: #f44; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <label class="btn">写真・動画を選ぶ<input id="file" type="file" accept="image/*,video/*"></label>
+  <button id="camera">カメラ開始</button>
+  <button id="reset">範囲を解除</button>
+</div>
+<p id="status">写真か動画を選ぶか、カメラを開始してください。</p>
+<canvas id="view"></canvas>
+<p>釘のある部分を指(マウス)で囲むと、その中だけを解析します。<br>
+<span class="g">●2度未満</span> <span class="y">●2〜4度</span> <span class="r">●4度以上</span> ○判定不可<br>
+写真上の見かけのずれです。実際の傾き角度ではなく、精度は未確認です。</p>
+<script src="detect.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
