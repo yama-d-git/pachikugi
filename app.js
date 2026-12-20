@@ -12,7 +12,7 @@
   let nails = [], tracks = [];
   let session = 0;
 
-  const size = s => s === video ? [video.videoWidth, video.videoHeight] : [s.naturalWidth, s.naturalHeight];
+  const size = s => s === video ? [video.videoWidth, video.videoHeight] : [s.naturalWidth || s.width, s.naturalHeight || s.height];
 
   function grab() {
     const [sw, sh] = size(source);
@@ -88,22 +88,41 @@
     if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
     video.pause(); video.removeAttribute('src');
     roi = drag = null; nails = []; tracks = [];
+    source = null; $('shot').disabled = true;
   }
 
-  $('file').onchange = e => {
-    const f = e.target.files[0];
-    e.target.value = '';
+  function load(f) {
     if (!f) return;
+    if (!/^(image|video)\//.test(f.type)) { status('写真か動画のファイルを選んでください。'); return; }
     stop();
     const url = URL.createObjectURL(f);
     if (f.type.startsWith('video/')) {
-      source = video; video.src = url; video.play(); loop(session);
+      source = video; video.src = url; video.play(); $('shot').disabled = false; loop(session);
     } else {
       const img = new Image();
       img.onload = () => { source = img; status('解析中…'); setTimeout(runStill, 30); };
       img.onerror = () => status('この画像は読み込めませんでした。');
       img.src = url;
     }
+  }
+
+  $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; load(f); };
+
+  // PC: 画面のどこにファイルを落としても読み込む
+  window.ondragover = e => { e.preventDefault(); document.body.classList.add('over'); };
+  window.ondragleave = e => { if (!e.relatedTarget) document.body.classList.remove('over'); };
+  window.ondrop = e => { e.preventDefault(); document.body.classList.remove('over'); load(e.dataTransfer.files[0]); };
+
+  // 表示中のカメラ・動画の今の1コマを止めて解析する。囲んだ範囲は引き継ぐ。
+  $('shot').onclick = () => {
+    if (source !== video || video.readyState < 2) return;
+    const frame = document.createElement('canvas');
+    frame.width = video.videoWidth; frame.height = video.videoHeight;
+    frame.getContext('2d').drawImage(video, 0, 0);
+    const keep = roi;
+    stop();
+    source = frame; roi = keep;
+    runStill();
   };
 
   $('camera').onclick = async () => {
@@ -114,7 +133,7 @@
         video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
       });
       await video.play();
-      source = video; loop(session);
+      source = video; $('shot').disabled = false; loop(session);
     } catch (err) { status('カメラを開始できませんでした: ' + err.message); }
   };
 
