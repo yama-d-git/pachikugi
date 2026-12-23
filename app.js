@@ -85,8 +85,17 @@
     showTaps();
   }
 
+  // ヘソ釘を合わせるための中央の線。表示用の画面だけに描き、解析する画像には入れない
+  function drawCenter() {
+    const x = view.width / 2, y = view.height / 2;
+    ctx.lineWidth = Math.max(1, view.width / 800);
+    ctx.strokeStyle = 'rgba(255,255,255,.6)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, view.height); ctx.moveTo(0, y); ctx.lineTo(view.width, y); ctx.stroke();
+  }
+
   function draw() {
     ctx.drawImage(work, 0, 0);
+    if ($('center').checked) drawCenter();
     ctx.lineWidth = Math.max(2, view.width / 500);
     ctx.font = `bold ${Math.max(12, view.width / 70)}px system-ui`;
     ctx.textAlign = 'center';
@@ -199,6 +208,7 @@
     nails = []; tracks = []; roi = drag = start = press = null;
     if (source && source !== video) runStill();
   }
+  $('center').onchange = () => { if (source && work.width) draw(); };
   $('mode').onclick = () => setMode(!tapMode);
   view.onpointerdown = e => {
     if (!source) return;

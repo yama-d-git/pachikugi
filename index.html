@@ -18,13 +18,14 @@
 </style>
 </head>
 <body>
-<div class="ver">PachiKugi  ver. 2026-12-23 001</div>
+<div class="ver">PachiKugi  ver. 2026-12-24 001</div>
 <div class="bar">
   <label class="btn">写真・動画を選ぶ<input id="file" type="file" accept="image/*,video/*"></label>
   <button id="camera">カメラ開始</button>
   <button id="mode">方式: タップ指定</button>
   <button id="shot" disabled>1枚で解析</button>
   <button id="reset">範囲を解除</button>
+  <label class="btn"><input id="center" type="checkbox"> ヘソ釘中心</label>
 </div>
 <p id="status">写真か動画を選ぶ(PCはドラッグ&amp;ドロップも可)か、カメラを開始してください。</p>
 <canvas id="view"></canvas>
@@ -32,7 +33,7 @@
 <b>自動</b>:金色の頭を自動で探します。指(マウス)で囲むと、その中だけを解析します。照明や台によっては当たりません。<br>
 <span class="g">●2度未満</span> <span class="y">●2〜4度</span> <span class="r">●4度以上</span> ○判定不可<br>
 写真上の見かけのずれです。実際の傾き角度ではなく、精度は未確認です。</p>
-<script src="detect.js?v=20261223-001"></script>
-<script src="app.js?v=20261223-001"></script>
+<script src="detect.js?v=20261224-001"></script>
+<script src="app.js?v=20261224-001"></script>
 </body>
 </html>
