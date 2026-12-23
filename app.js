@@ -95,7 +95,8 @@
 
   function draw() {
     ctx.drawImage(work, 0, 0);
-    if ($('center').checked) drawCenter();
+    // 「1枚で解析」で止めた画像(source が canvas)には線を出さない。符号の左右分けはチェックに従う
+    if ($('center').checked && !(source instanceof HTMLCanvasElement)) drawCenter();
     ctx.lineWidth = Math.max(2, view.width / 500);
     ctx.font = `bold ${Math.max(12, view.width / 70)}px system-ui`;
     ctx.textAlign = 'center';
