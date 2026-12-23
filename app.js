@@ -3,6 +3,8 @@
   const view = $('view'), ctx = view.getContext('2d');
   const work = document.createElement('canvas');
   const wctx = work.getContext('2d', { willReadFrequently: true });
+  const patch = document.createElement('canvas');   // タップ指定で元の解像度を切り出す
+  const pctx = patch.getContext('2d', { willReadFrequently: true });
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.loop = true;
 
@@ -10,6 +12,8 @@
   let source = null;         // 画像か video
   let roi = null, drag = null;
   let nails = [], tracks = [];
+  let tapMode = true;
+  let taps = [];             // タップ指定した釘。座標は元の画像の画素
   let session = 0;
 
   const size = s => s === video ? [video.videoWidth, video.videoHeight] : [s.naturalWidth || s.width, s.naturalHeight || s.height];
@@ -47,6 +51,40 @@
     });
   }
 
+  // 画面上の点 p の周りを元の解像度で切り出して、1本分を読む
+  function measureAt(p) {
+    const [sw, sh] = size(source);
+    const k = view.width / sw, unit = Math.min(sw, sh);
+    const tx = p.x / k, ty = p.y / k, half = Math.ceil(unit * 0.028 * 6);
+    const x0 = Math.max(0, Math.floor(tx - half)), y0 = Math.max(0, Math.floor(ty - half));
+    const w = Math.min(sw, Math.ceil(tx + half)) - x0, h = Math.min(sh, Math.ceil(ty + half)) - y0;
+    patch.width = w; patch.height = h;
+    pctx.drawImage(source, x0, y0, w, h, 0, 0, w, h);
+    const n = NailDetect.measure(pctx.getImageData(0, 0, w, h), tx - x0, ty - y0, unit);
+    n.x += x0; n.y += y0;
+    return n;
+  }
+
+  // 指定済みの釘を比べ直して表示する
+  function showTaps() {
+    const [sw, sh] = size(source);
+    const k = view.width / sw;
+    NailDetect.judge(taps, sw, sh);
+    nails = taps.map(n => ({ ...n, x: n.x * k, y: n.y * k, r: n.r * k }));
+    draw();
+    const left = NailDetect.MIN_NAILS - taps.length;
+    status(!taps.length ? '釘の頭をタップしてください。2本指で拡大できます。'
+      : left > 0 ? `指定 ${taps.length} 本(あと ${left} 本で判定します)`
+      : `指定 ${taps.length} 本 / 判定 ${taps.filter(n => n.dev !== null).length} 本(同じ釘をもう一度タップすると取り消し)`);
+  }
+
+  function tap(p) {
+    const k = view.width / size(source)[0];
+    const i = taps.findIndex(n => Math.hypot(n.x * k - p.x, n.y * k - p.y) < n.r * k * 1.2);
+    if (i >= 0) taps.splice(i, 1); else taps.push(measureAt(p));
+    showTaps();
+  }
+
   function draw() {
     ctx.drawImage(work, 0, 0);
     ctx.lineWidth = Math.max(2, view.width / 500);
@@ -57,7 +95,7 @@
       ctx.strokeStyle = ctx.fillStyle = n.dev === null ? '#fff' : a < 2 ? '#3f3' : a < 4 ? '#ff3' : '#f44';
       ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 2, 0, 2 * Math.PI); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(n.x, n.y);
-      ctx.lineTo(n.x + Math.sin(n.ang) * n.r * 5, n.y - Math.cos(n.ang) * n.r * 5); ctx.stroke();
+      ctx.lineTo(n.x + Math.sin(n.ang) * n.r * 4, n.y - Math.cos(n.ang) * n.r * 4); ctx.stroke();
       if (n.dev !== null && a >= 2) ctx.fillText((n.dev > 0 ? '+' : '') + n.dev.toFixed(0), n.x, n.y + n.r * 3);
     }
     const box = drag || roi;
@@ -69,6 +107,7 @@
 
   function runStill() {
     grab();
+    if (tapMode) { showTaps(); return; }
     const { found, ms } = analyze();
     nails = found; draw(); report(ms);
   }
@@ -77,6 +116,11 @@
     if (id !== session) return;
     if (video.readyState >= 2) {
       grab();
+      if (tapMode) {
+        nails = []; draw(); status('「1枚で解析」で止めてから、釘の頭をタップしてください。');
+        setTimeout(() => requestAnimationFrame(() => loop(id)), 30);
+        return;
+      }
       const { found, ms } = analyze();
       nails = smooth(found); draw(); report(ms);
     }
@@ -87,7 +131,7 @@
     session++;
     if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
     video.pause(); video.removeAttribute('src');
-    roi = drag = null; nails = []; tracks = [];
+    roi = drag = null; nails = []; tracks = []; taps = [];
     source = null; $('shot').disabled = true;
   }
 
@@ -144,18 +188,45 @@
       y: Math.round(Math.min(view.height, Math.max(0, (e.clientY - b.top) * view.height / b.height)))
     };
   };
-  let start = null;
-  view.onpointerdown = e => { if (source) { start = point(e); view.setPointerCapture(e.pointerId); } };
+  // タップ指定では指での拡大と移動をブラウザに任せ、ほぼ動かさずに離したときだけ指定にする
+  let start = null, press = null;
+  const fingers = new Set();
+  function setMode(on) {
+    tapMode = on;
+    view.style.touchAction = on ? 'manipulation' : 'none';
+    $('mode').textContent = on ? '方式: タップ指定' : '方式: 自動';
+    $('reset').textContent = on ? '指定を全部消す' : '範囲を解除';
+    nails = []; tracks = []; roi = drag = start = press = null;
+    if (source && source !== video) runStill();
+  }
+  $('mode').onclick = () => setMode(!tapMode);
+  view.onpointerdown = e => {
+    if (!source) return;
+    fingers.add(e.pointerId);
+    if (tapMode) {
+      press = fingers.size === 1 && source !== video ? { x: e.clientX, y: e.clientY } : null;
+      return;
+    }
+    start = point(e); view.setPointerCapture(e.pointerId);
+  };
   view.onpointermove = e => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) press = null;
     if (!start) return;
     const p = point(e);
     drag = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) };
     draw();
   };
-  view.onpointerup = view.onpointercancel = () => {
+  view.onpointerup = view.onpointercancel = e => {
+    fingers.delete(e.pointerId);
+    if (tapMode) {
+      if (press && e.type === 'pointerup') tap(point(e));
+      press = null;
+      return;
+    }
     if (drag && drag.w > 40 && drag.h > 40) { roi = drag; tracks = []; }
     start = drag = null;
     if (source && source !== video) runStill();
   };
-  $('reset').onclick = () => { roi = null; tracks = []; if (source && source !== video) runStill(); };
+  $('reset').onclick = () => { roi = null; tracks = []; taps = []; if (source && source !== video) runStill(); };
+  setMode(true);
 })();

@@ -171,7 +171,156 @@
     return nails;
   }
 
-  const api = { detect };
+  // ---- タップ指定:色に頼らず、輪郭から頭の位置と軸の向きを読む ----
+
+  // (x,y) の画素の明るさではなく色の差を使うための読み出し。画像の外は端の色。
+  function diff(img, x0, y0, x1, y1) {
+    const { data, width: w, height: h } = img;
+    const a = (Math.min(h - 1, Math.max(0, y0 + 0.5 | 0)) * w + Math.min(w - 1, Math.max(0, x0 + 0.5 | 0))) * 4;
+    const b = (Math.min(h - 1, Math.max(0, y1 + 0.5 | 0)) * w + Math.min(w - 1, Math.max(0, x1 + 0.5 | 0))) * 4;
+    return Math.abs(data[a] - data[b]) + Math.abs(data[a + 1] - data[b + 1]) + Math.abs(data[a + 2] - data[b + 2]);
+  }
+
+  const RING = Array.from({ length: 40 }, (_, i) => [Math.cos(i * 9 * DEG), Math.sin(i * 9 * DEG)]);
+
+  // 円周の輪郭の強さ。一部が欠けても点が下がりすぎないように、弱い方から35%の値を使う。
+  function ringScore(img, x, y, r) {
+    const d = Math.max(1, r * 0.12);
+    const v = RING.map(([c, s]) => diff(img, x + c * (r - d), y + s * (r - d), x + c * (r + d), y + s * (r + d)));
+    v.sort((p, q) => p - q);
+    return v[14];
+  }
+
+  // タップした点の近くで、いちばん頭らしい円を探す
+  function findCircle(img, tx, ty, minR, maxR) {
+    const reach = maxR * 0.8, coarse = Math.max(1, Math.round(minR / 6));
+    let best = { x: tx, y: ty, r: minR, score: -1 };
+    const tryAt = (x, y, r) => {
+      const far = Math.hypot(x - tx, y - ty) / reach;
+      if (far > 1) return;
+      const score = ringScore(img, x, y, r) * (1 - 0.5 * far);
+      if (score > best.score) best = { x, y, r, score };
+    };
+    for (let y = ty - reach; y <= ty + reach; y += coarse)
+      for (let x = tx - reach; x <= tx + reach; x += coarse)
+        for (let r = minR; r <= maxR; r += coarse) tryAt(x, y, r);
+    const c = best;
+    for (let y = c.y - coarse; y <= c.y + coarse; y++)
+      for (let x = c.x - coarse; x <= c.x + coarse; x++)
+        for (let r = Math.max(minR, c.r - coarse); r <= Math.min(maxR, c.r + coarse); r++) tryAt(x, y, r);
+    return best;
+  }
+
+  // 軸は両側に輪郭を持つ平行な2本線。向き・太さ・横ずれを変えて、両側がそろって強い線を選ぶ。
+  // 線と直角の色の差だけを数え、線に沿った向きの差は引く(隣の頭の丸い縁を拾いにくくする)。
+  function shaftScore(img, head, ang, half, shift) {
+    const dx = Math.sin(ang), dy = -Math.cos(ang), nx = -dy, ny = dx;
+    const d = Math.max(1, head.r * 0.1), v = [];
+    for (let t = head.r * SHAFT.from; t < head.r * SHAFT.to; t += head.r / 8) {
+      const x = head.x + dx * t + nx * shift, y = head.y + dy * t + ny * shift;
+      const edge = o => {
+        const px = x + nx * o, py = y + ny * o;
+        return diff(img, px - nx * d, py - ny * d, px + nx * d, py + ny * d)
+          - SHAFT.along * diff(img, px - dx * d, py - dy * d, px + dx * d, py + dy * d);
+      };
+      v.push(Math.min(edge(half), edge(-half)));
+    }
+    v.sort((p, q) => p - q);
+    return v[v.length * SHAFT.rank | 0];
+  }
+  const SHAFT = { from: 1.2, to: 3.6, rank: 0.4, along: 1.3 };
+
+  // 向きごとの最高点を調べ、山になっている向きを強い順に候補として返す
+  function findShafts(img, head) {
+    const r = head.r, list = [];
+    for (let deg = -110; deg <= 110; deg += 2) {
+      const best = { deg, half: 0, shift: 0, score: -1e9 };
+      for (let half = 0.24; half <= 0.49; half += 0.06)
+        for (let shift = -0.2; shift <= 0.21; shift += 0.1) {
+          const score = shaftScore(img, head, deg * DEG, half * r, shift * r);
+          if (score > best.score) Object.assign(best, { half: half * r, shift: shift * r, score });
+        }
+      list.push(best);
+    }
+    const peaks = list.filter((p, i) => p.score > 0 &&
+      list.slice(Math.max(0, i - 4), i + 5).every(q => q.score <= p.score))
+      .sort((p, q) => q.score - p.score).slice(0, 5);
+    if (!peaks.length) peaks.push(list.reduce((m, p) => p.score > m.score ? p : m));
+    // 山の頂点のまわりを細かく調べ直す
+    return peaks.map(c => {
+      const best = { ang: c.deg * DEG, score: -1e9 };
+      for (let a = -2; a <= 2; a += 0.25)
+        for (let half = -0.03; half <= 0.031; half += 0.015)
+          for (let shift = -0.05; shift <= 0.051; shift += 0.025) {
+            const ang = (c.deg + a) * DEG;
+            const score = shaftScore(img, head, ang, c.half + half * r, c.shift + shift * r);
+            if (score > best.score) Object.assign(best, { ang, score });
+          }
+      return best;
+    }).sort((p, q) => q.score - p.score);
+  }
+
+  // タップ位置から1本分を読む。unit は写真の短い辺の画素数。
+  function measure(img, tx, ty, unit) {
+    const head = findCircle(img, tx, ty, unit * 0.008, unit * 0.028);
+    const cands = findShafts(img, head);
+    return { x: head.x, y: head.y, r: head.r, ang: cands[0].ang, cands, dev: null };
+  }
+
+  // 指定した釘どうしを比べて、ずれを dev に入れる。本数が足りないと null のまま。
+  // 軸の候補が複数あるときは、周りの釘がそろう向き(消失点)に近いものを選び直す。
+  const MIN_NAILS = 6, WINDOW = 12;
+  function judge(nails, w, h) {
+    for (const p of nails) { p.dev = null; p.ang = p.cands[0].ang; }
+    if (nails.length < MIN_NAILS) return;
+    const scale = Math.max(w, h);
+    for (const p of nails) { p.nx = (p.x - w / 2) / scale; p.ny = (p.y - h / 2) / scale; }
+    // 消失点の向きからのずれが小さく、点の高い候補
+    const pick = (p, v) => {
+      let best = null, bestScore = 0;
+      for (const c of p.cands) {
+        const off = Math.abs(residual({ nx: p.nx, ny: p.ny, ang: c.ang }, v));
+        if (off >= WINDOW) continue;
+        const score = c.score / p.cands[0].score * (1 - (off / WINDOW) ** 2);
+        if (score > bestScore) { bestScore = score; best = c; }
+      }
+      return { best, bestScore };
+    };
+    const lineOf = (p, ang) => {
+      const dx = Math.sin(ang), dy = -Math.cos(ang);
+      const l = [-dy, dx, p.nx * dy - p.ny * dx];
+      const n = Math.hypot(l[0], l[1], l[2]);
+      return l.map(v => v / n);
+    };
+    let seed = 1;
+    const rand = n => (seed = (seed * 48271) % 2147483647) % n;
+    let vp = null, top = -1;
+    for (let it = 0; it < 1500; it++) {
+      const i = rand(nails.length), j = rand(nails.length);
+      if (i === j) continue;
+      const v = solveVP([nails[i], nails[j]].map(p => lineOf(p, p.cands[rand(p.cands.length)].ang)));
+      let total = 0;
+      for (const p of nails) total += pick(p, v).bestScore;
+      if (total > top) { top = total; vp = v; }
+    }
+    for (let k = 0; k < 3; k++) {
+      const lines = [];
+      for (const p of nails) {
+        const c = pick(p, vp).best;
+        if (c && Math.abs(residual({ nx: p.nx, ny: p.ny, ang: c.ang }, vp)) < 4) lines.push(lineOf(p, c.ang));
+      }
+      if (lines.length < 3) break;
+      vp = solveVP(lines);
+    }
+    for (const p of nails) {
+      const c = pick(p, vp).best;
+      if (!c) continue;   // 周りと合う軸が見つからない:判定不可
+      p.ang = c.ang;
+      p.dev = residual(p, vp);
+    }
+  }
+
+  const api = { detect, measure, judge, MIN_NAILS };
   if (typeof module !== 'undefined') module.exports = api;
   else root.NailDetect = api;
 })(this);
