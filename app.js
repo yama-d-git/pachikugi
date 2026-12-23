@@ -105,7 +105,11 @@
       ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 2, 0, 2 * Math.PI); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(n.x, n.y);
       ctx.lineTo(n.x + Math.sin(n.ang) * n.r * 4, n.y - Math.cos(n.ang) * n.r * 4); ctx.stroke();
-      if (n.dev !== null && a >= 2) ctx.fillText((n.dev > 0 ? '+' : '') + n.dev.toFixed(0), n.x, n.y + n.r * 3);
+      if (n.dev !== null && a >= 2) {
+        // dev は頭が左に寄るとプラス。中心線があるときは、右半分を反転して外向きをプラスにする
+        const v = $('center').checked && n.x > view.width / 2 ? -n.dev : n.dev;
+        ctx.fillText((v > 0 ? '+' : '') + v.toFixed(0), n.x, n.y + n.r * 3);
+      }
     }
     const box = drag || roi;
     if (box) { ctx.strokeStyle = '#0cf'; ctx.strokeRect(box.x, box.y, box.w, box.h); }
