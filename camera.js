@@ -25,6 +25,7 @@
     <div class="tilt"><span id="shootRoll">左右 --</span><span id="shootPitch">前後 --</span></div>
     <div class="view"><video muted playsinline></video><div class="v"></div><div class="h"></div></div>
     <p id="shootStatus"></p>
+    <p id="shootRaw"></p>
     <p>左右:0度で水平です(1度以内で緑)。前後:0度でスマホが垂直、「下向き」は上からのぞいている角度です。<br>
     同じ台を撮り比べるときは、前後の数値もそろえてください。保存する写真に線は入りません。</p>`;
   document.querySelector('.ver').after(open, root);
@@ -34,10 +35,24 @@
   const status = text => { $('#shootStatus').textContent = text; };
   const DEG = Math.PI / 180;
   let up = null, roll = null, pitch = null, session = 0;
+  let tiltText = '向き --', gravityText = '重力 --';
+
+  // 調査用:センサーの値をそのまま表示する
+  const fix = v => v === null || v === undefined ? '--' : v.toFixed(1);
+  const showRaw = () => { $('#shootRaw').textContent = `調査用: ${tiltText} / ${gravityText}`; };
+  function onMotion(e) {
+    const g = e.accelerationIncludingGravity;
+    if (!g) return;
+    gravityText = `重力 x${fix(g.x)} y${fix(g.y)} z${fix(g.z)}`;
+    showRaw();
+  }
 
   // 端末の向き(beta, gamma)から「真上」の向きを求め、画面の回転を打ち消して角度にする
   function onTilt(e) {
     if (e.beta === null || e.gamma === null) return;
+    const turn = screen.orientation ? screen.orientation.angle : window.orientation;
+    tiltText = `向き β${fix(e.beta)} γ${fix(e.gamma)} 画面${turn}(旧${window.orientation})`;
+    showRaw();
     const b = e.beta * DEG, g = e.gamma * DEG;
     const now = [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)];
     up = up ? up.map((v, i) => v * 0.7 + now[i] * 0.3) : now;     // 手ぶれで数字が暴れないようにならす
@@ -56,9 +71,13 @@
     up = roll = pitch = null;
     $('#shootRoll').textContent = '左右 --'; $('#shootPitch').textContent = '前後 --';
     status('');
+    tiltText = '向き --'; gravityText = '重力 --'; showRaw();
     // iPhone はボタンを押した直後でないと許可を聞けないので、カメラより先に呼ぶ
     const D = window.DeviceOrientationEvent;
     const asked = D && D.requestPermission ? D.requestPermission().catch(() => 'denied') : Promise.resolve(D ? 'granted' : 'denied');
+    const M = window.DeviceMotionEvent;
+    const askedMotion = M && M.requestPermission ? M.requestPermission().catch(() => 'denied') : Promise.resolve('granted');
+    askedMotion.then(a => { if (a === 'granted' && id === session) window.addEventListener('devicemotion', onMotion); });
     if (await asked === 'granted') window.addEventListener('deviceorientation', onTilt);
     else status('傾きセンサーが使えないため、角度は表示できません。');
     if (!navigator.mediaDevices) { status('カメラは https か localhost で開いたときだけ使えます。'); return; }
@@ -77,6 +96,7 @@
   function end() {
     session++;
     window.removeEventListener('deviceorientation', onTilt);
+    window.removeEventListener('devicemotion', onMotion);
     if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
     take.disabled = true;
   }
