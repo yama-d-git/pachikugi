@@ -164,6 +164,13 @@
     }
   }
 
+  // 参考写真の画面(camera.js)へ移る前に、こちらのカメラや動画を止める
+  window.PachiKugiStop = () => {
+    stop();
+    ctx.clearRect(0, 0, view.width, view.height);
+    status('写真か動画を選ぶ(PCはドラッグ&ドロップも可)か、カメラを開始してください。');
+  };
+
   $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; load(f); };
 
   // PC: 画面のどこにファイルを落としても読み込む
